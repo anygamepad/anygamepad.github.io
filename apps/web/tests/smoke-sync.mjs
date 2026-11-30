@@ -136,6 +136,10 @@ try {
     } else if (kind === "ask") {
       await page.click('[data-answer="yes"]');
       await until(`the end of ${key}`, prompt, (p) => p !== key);
+    } else if (kind === "wait" || kind === "release") {
+      // Between steps: the runner goes on by itself (skipping here raced
+      // with the end of the step, the session's last one included).
+      await sleep(30);
     } else if (kind) {
       await page.click("text=Skip this step");
       await until(`the end of ${key}`, prompt, (p) => p !== key);
