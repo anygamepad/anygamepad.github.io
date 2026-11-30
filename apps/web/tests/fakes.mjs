@@ -48,11 +48,14 @@ export const fakeGamepads = () => {
 };
 
 // Runs in the page before its scripts: a `navigator.hid` whose chooser picks
-// one Bluetooth DualSense. The pad streams its current report every 5 ms
-// while open: the reduced report until a feature report is read, then the
+// one Bluetooth DualSense (a USB one when the page sets `__hid.usb` before
+// picking). The pad streams its current report every 5 ms while open: over
+// Bluetooth, the reduced report until a feature report is read, then the
 // full one (`0x31`, with its CRC-32), as real pads do. `window.__hid` drives
 // it: `state` (buttons, touch, battery), `features` (the feature reports
-// read), `disconnect()`.
+// read), `disconnect()`. As in Chrome, the pads picked stay granted to the
+// page: after a reload, `getDevices()` gives them again, in the report form
+// and with the firmware answer they had (kept in `sessionStorage`).
 export const fakeHid = () => {
   const crcTable = Array.from({ length: 256 }, (_, n) => {
     let c = n;
@@ -65,16 +68,19 @@ export const fakeHid = () => {
     return (crc ^ 0xffffffff) >>> 0;
   };
   const items = (bytes) => [{ reportSize: 8, reportCount: bytes, usages: [], isAbsolute: true }];
-  const collections = [
+  // The report sizes tell the transport: 63 bytes over USB, 77 over Bluetooth.
+  const collectionsOf = (usb) => [
     {
       usagePage: 0x01,
       usage: 0x05,
       type: 1,
       children: [],
-      inputReports: [
-        { reportId: 0x01, items: items(9) },
-        { reportId: 0x31, items: items(77) },
-      ],
+      inputReports: usb
+        ? [{ reportId: 0x01, items: items(63) }]
+        : [
+            { reportId: 0x01, items: items(9) },
+            { reportId: 0x31, items: items(77) },
+          ],
       outputReports: [],
       featureReports: [
         { reportId: 0x05, items: items(40) },
@@ -83,13 +89,8 @@ export const fakeHid = () => {
     },
   ];
   const state = { buttons: [0x08, 0, 0], l2: 0, r2: 0, touch: null, battery: 0x15 };
-  const report = (full) => {
-    if (!full) {
-      return [0x01, new Uint8Array([128, 128, 128, 128, ...state.buttons, state.l2, state.r2])];
-    }
-    const data = new Uint8Array(77);
-    data[0] = 0x01;
-    const d = data.subarray(1);
+  // The state common to the USB report and Bluetooth's full report.
+  const common = (d) => {
     d.set([128, 128, 128, 128, state.l2, state.r2], 0);
     d.set(state.buttons, 7);
     d.set([0x9c, 0xff], 15); // gyro x = -100
@@ -97,25 +98,59 @@ export const fakeHid = () => {
     d.set(state.touch ?? [0x80, 0, 0, 0], 32);
     d[36] = 0x80;
     d[52] = state.battery;
+  };
+  const report = (usb, full) => {
+    if (usb) {
+      const data = new Uint8Array(63);
+      common(data);
+      return [0x01, data];
+    }
+    if (!full) {
+      return [0x01, new Uint8Array([128, 128, 128, 128, ...state.buttons, state.l2, state.r2])];
+    }
+    const data = new Uint8Array(77);
+    data[0] = 0x01;
+    common(data.subarray(1));
     const crc = crc32([0xa1, 0x31, ...data.subarray(0, 73)]);
     data.set([crc & 0xff, (crc >>> 8) & 0xff, (crc >>> 16) & 0xff, crc >>> 24], 73);
     return [0x31, data];
+  };
+  // The pads granted to the page, kept across reloads.
+  const GRANTED = "anygamepad-fake-hid-granted";
+  const remember = () => {
+    const pads = hid.granted.map(({ usb, full, firmware }) => ({ usb, full, firmware }));
+    sessionStorage.setItem(GRANTED, JSON.stringify(pads));
+  };
+  const remembered = () => {
+    try {
+      return JSON.parse(sessionStorage.getItem(GRANTED) ?? "[]");
+    } catch {
+      // No storage for this document (about:blank).
+      return [];
+    }
   };
 
   class FakeDevice extends EventTarget {
     vendorId = 0x054c;
     productId = 0x0ce6;
     productName = "DualSense Wireless Controller";
-    collections = collections;
     opened = false;
-    // Already in its full report (as macOS, or an earlier page, left it)
-    // when the page sets `__hid.fullReport` before picking it.
-    full = window.__hid.fullReport;
     timer = undefined;
+    // Over USB when the page sets `__hid.usb`; already in its full report
+    // (as macOS, or an earlier page, left it) when it sets
+    // `__hid.fullReport`; its firmware answer, `__hid.firmware`: as they are
+    // when it is picked.
+    constructor({ usb, full, firmware } = { ...window.__hid, full: window.__hid.fullReport }) {
+      super();
+      this.usb = !!usb;
+      this.full = !!full;
+      this.firmware = firmware;
+      this.collections = collectionsOf(this.usb);
+    }
     open() {
       this.opened = true;
       this.timer = setInterval(() => {
-        const [reportId, data] = report(this.full);
+        const [reportId, data] = report(this.usb, this.full);
         const event = new Event("inputreport");
         Object.defineProperties(event, {
           reportId: { value: reportId },
@@ -135,9 +170,11 @@ export const fakeHid = () => {
     receiveFeatureReport(reportId) {
       window.__hid.features.push(reportId);
       this.full = true;
+      remember();
       // The firmware information, when the page set one.
-      if (reportId === 0x20 && window.__hid.firmware) {
-        return Promise.resolve(new DataView(new Uint8Array(window.__hid.firmware).buffer));
+      const firmware = this.firmware ?? window.__hid.firmware;
+      if (reportId === 0x20 && firmware) {
+        return Promise.resolve(new DataView(new Uint8Array(firmware).buffer));
       }
       const answers = window.__hid.answers;
       if (reportId === 0x22 && answers) {
@@ -189,6 +226,7 @@ export const fakeHid = () => {
       window.__hid.requests.push(options.filters);
       const device = new FakeDevice();
       this.granted.push(device);
+      remember();
       return Promise.resolve([device]);
     }
   }
@@ -203,12 +241,14 @@ export const fakeHid = () => {
     requests: [],
     disconnect() {
       const device = hid.granted.pop();
+      remember();
       device.close();
       const event = new Event("disconnect");
       Object.defineProperty(event, "device", { value: device });
       hid.dispatchEvent(event);
     },
   };
+  for (const pad of remembered()) hid.granted.push(new FakeDevice(pad));
   Object.defineProperty(Navigator.prototype, "hid", { get: () => hid, configurable: true });
 };
 

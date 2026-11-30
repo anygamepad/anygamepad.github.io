@@ -518,7 +518,7 @@ Status (2026-10-31): done
 Status (2026-11-12, in place): owner request after the first test
 session: identification must be transparent to the person. Planned as a
 follow-up of H10 and H4 (no new ID, no date moves), in
-[`RECORD/2026-11-12.transparent-model-identification.WIP.md`](../../RECORD/2026-11-12.transparent-model-identification.WIP.md):
+[`RECORD/2026-11-12.transparent-model-identification.completed.md`](../../RECORD/2026-11-12.transparent-model-identification.completed.md):
 the WebHID identity wins over the Gamepad API's whenever both exist,
 granted WebHID pads reopen and are detected without a click, the
 PlayStation firmware is read by itself when that changes nothing (USB, or
@@ -527,3 +527,6 @@ and no "Confirm" step for a single specific candidate whose firmware
 answered. The first WebHID permission (one click per pad), the Bluetooth
 full-report switch (asked once) and browsers without WebHID stay as
 limits.
+
+Status (2026-11-30, in place): the follow-up is done in the web test
+page (its RECORD above). H10 and H4 stay done; nothing else moves.

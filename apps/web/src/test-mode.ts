@@ -8,6 +8,13 @@
 // test mode about pads that come and go, and calls `frame()` once a frame.
 // Logic lives here; App.html only renders `view.test`.
 //
+// Identification is meant to be transparent to the person: the WebHID
+// identity of a pad (its USB IDs) wins over its Gamepad API twin's, pads
+// granted to WebHID before are detected without a click, a PlayStation
+// pad's firmware is read by itself when that changes nothing for the pad,
+// and when detection leaves no doubt the plans follow without a "Confirm"
+// step.
+//
 // The runner, catalog and plans are a WebAssembly module of their own (W9),
 // loaded when the tab first opens (`loadTesting()`). The tester's module
 // describes each pad (`testDevice()`), gives what it read once a frame
@@ -19,6 +26,7 @@ import type {
   GamepadState,
   HidDevices,
   OutputCommand,
+  ReportForm,
   Transport,
 } from "./wasm/anygamepad_wasm.js";
 import type {
@@ -63,6 +71,9 @@ export interface TestPad {
   open: boolean;
   /** Its canonical state at the last frame, when known. */
   state: GamepadState | undefined;
+  /** A decoded WebHID pad's report form at the last frame (USB, or
+   * Bluetooth's reduced or full report), once a report decoded. */
+  form: ReportForm | undefined;
 }
 
 /** What the test mode needs from the tester. */
@@ -137,7 +148,9 @@ export interface HistoryRow {
 
 /** The firmware check of a PlayStation pad connected through WebHID. */
 export interface FirmwareView {
-  state: "offer" | "reading" | "answered" | "silent";
+  /** `pending` until the pad's reports tell whether reading changes
+   * anything: read by itself if not, else offered (`offer`). */
+  state: "pending" | "offer" | "reading" | "answered" | "silent";
   /** Reading switches a Bluetooth pad to its full report. */
   bluetooth: boolean;
   /** What it answered. */
@@ -191,6 +204,9 @@ export interface TestView {
   firmware: FirmwareView | null;
   /** A note on the prompt for this environment (macOS takes Home). */
   promptNote: string;
+  /** The plans followed detection with nothing to confirm: the plan stage
+   * shows the unit and a way back to the detected stage. */
+  autoConfirmed: boolean;
 }
 
 export const emptyTestView = (): TestView => ({
@@ -225,6 +241,7 @@ export const emptyTestView = (): TestView => ({
   idsHidden: false,
   firmware: null,
   promptNote: "",
+  autoConfirmed: false,
 });
 
 const TRANSPORT_NAMES: Record<Transport, string> = {
@@ -283,6 +300,22 @@ const promptKey = (status: TestStatus): string => {
 const titleOf = (model: CatalogModel): string =>
   model.name.startsWith(model.vendor) ? model.name : `${model.vendor} ${model.name}`;
 
+/** How long a Bluetooth pad may take to send a report that tells its form
+ * before the firmware check is offered instead of read. */
+const FIRMWARE_WAIT_MS = 2000;
+
+/** Two pads pressed this close together are one pad seen twice (its Gamepad
+ * API and WebHID twins). */
+const TWIN_PRESS_MS = 100;
+
+/** Whether two product names are the same name. */
+const sameName = (a: string | undefined, b: string | undefined): boolean =>
+  !!a && !!b && a.trim().toLowerCase() === b.trim().toLowerCase();
+
+/** Whether two selections test the same configuration (the unit aside). */
+const sameChoice = (a: TestSelection, b: TestSelection): boolean =>
+  a.model === b.model && a.mode === b.mode && a.transport === b.transport;
+
 /** localStorage key of the unit picked last for a model, on this machine. */
 const lastUnitKey = (model: string): string => `anygamepad.test.last-unit.${model}`;
 
@@ -320,11 +353,23 @@ export class TestMode {
   private lastStep = -1;
   /** Whether each pad had a button pressed at the last frame. */
   private readonly pressed = new Map<string, boolean>();
+  /** When each pad's last press began (`performance.now()`). */
+  private readonly pressedAt = new Map<string, number>();
   /** In the detected stage: answers from the pad count once it was released. */
   private armed = false;
-  /** A pad connected through WebHID while the page detects: detected again
-   * with its WebHID identity once it is open. */
-  private upgrade: string | null = null;
+  /** WebHID pads the test mode has looked at. */
+  private readonly seen = new Set<string>();
+  /** WebHID pads to offer to the stage once open, each with whether it
+   * arrived while the page watched (connected now) or was there already
+   * (granted before, reopened by the browser, or connected on another
+   * tab). */
+  private readonly pending = new Map<string, boolean>();
+  /** When the firmware check of the detected pad started waiting for a
+   * report that tells its form. */
+  private firmwareSince = 0;
+  /** The person went back from plans that followed detection: this
+   * detection keeps its "Confirm" step. */
+  private held = false;
   /** The pad's drawing in the detected and running stages. */
   private drawing: { key: string; drawing: ControllerDrawing; targets: string } | undefined;
   /** The state the drawing shows for the pad under test (read by `feed`). */
@@ -460,12 +505,28 @@ export class TestMode {
     this.filter();
   };
 
+  /** From plans that followed detection: back to what was detected, to
+   * pick another candidate or say how it is connected. */
+  readonly review = (): void => {
+    if (this.view.stage !== "plan" || !this.view.autoConfirmed) return;
+    this.held = true;
+    this.plan = null;
+    this.armed = false;
+    this.view.autoConfirmed = false;
+    this.view.stage = "detected";
+  };
+
   readonly start = (planId: string): void => {
     const pad = this.host.pads().find((p) => p.key === this.padKey);
     const plan = this.plan;
     if (!pad || !plan) {
       this.view.error = "The pad is not connected any more.";
       return;
+    }
+    // Plans that followed detection show the unit with them.
+    if (this.view.autoConfirmed) {
+      if (this.view.unitError) return;
+      plan.confirmed.unit = this.view.unit ?? undefined;
     }
     const setup = {
       plan: planId,
@@ -615,39 +676,21 @@ export class TestMode {
       });
   };
 
-  /** Reads the firmware information of the detected WebHID PlayStation pad:
-   * Sony's pads answer it, many compatible pads do not. */
+  /** Reads the firmware information of the detected WebHID PlayStation pad,
+   * after asking (the offer): Sony's pads answer it, many compatible pads do
+   * not. A Bluetooth pad in its reduced report is switched to its full
+   * report first, with its motion calibration, which the touchpad, motion
+   * and battery steps need anyway. */
   readonly checkFirmware = (): void => {
     const firmware = this.view.firmware;
     const pad = this.host.pads().find((p) => p.key === this.padKey);
-    const info = pad?.source === "webhid" ? this.host.hids()?.info(pad.id) : undefined;
-    const vendor = info?.identity.vendor_id;
-    const product = info?.identity.product_id;
-    if (!firmware || firmware.state === "reading" || !pad || vendor == null || product == null) return;
-    const report = this.testing.firmwareReport(vendor, product);
     const hids = this.host.hids();
-    if (report === undefined || !hids) return;
-    firmware.state = "reading";
-    const silent = (): void => {
-      firmware.state = "silent";
-      firmware.text = "It does not answer with firmware information, as Sony's pads do: most likely a compatible pad.";
-      this.preferGeneric();
-    };
-    (hids.receiveFeatureReport(pad.id, report) as Promise<DataView>).then(
-      (data) => {
-        const bytes = new Uint8Array(data.buffer, data.byteOffset, data.byteLength);
-        const answer = this.testing.parseFirmware(vendor, product, bytes);
-        if (!answer) {
-          silent();
-          return;
-        }
-        firmware.state = "answered";
-        const hex = (value: number): string => `0x${value.toString(16).padStart(4, "0")}`;
-        const update = answer.update === undefined ? "" : `, update ${hex(answer.update)}`;
-        firmware.text = `Firmware built ${answer.build} (hardware ${hex(answer.hardware)}, firmware ${hex(answer.firmware)}${update}): it answers as Sony's pads do.`;
-      },
-      silent,
-    );
+    if (!firmware || firmware.state === "reading" || pad?.source !== "webhid" || !hids) return;
+    const switched =
+      firmware.bluetooth && pad.form !== "bluetooth_full"
+        ? (hids.switchToFullReports(pad.id) as Promise<unknown>)
+        : undefined;
+    this.readFirmware(switched);
   };
 
   /** After a session: the same model's ways to connect, to test the next. */
@@ -667,10 +710,12 @@ export class TestMode {
       this.reconnected(pad, now);
       return;
     }
-    // Connected through WebHID from the list or the detected stage: its
-    // WebHID identity tells more (USB IDs), so it is detected once open.
-    if (pad.source === "webhid" && (this.view.stage === "list" || this.view.stage === "detected")) {
-      this.upgrade = pad.key;
+    // A WebHID pad opens asynchronously, and its identity tells more than a
+    // Gamepad API pad's: it is offered to the stage once open.
+    if (pad.source === "webhid") {
+      this.seen.add(pad.key);
+      this.pending.set(pad.key, true);
+      return;
     }
     this.answeredBy(pad);
   }
@@ -678,6 +723,9 @@ export class TestMode {
   /** A pad went away. */
   removed(key: string, now: number): void {
     this.pressed.delete(key);
+    this.pressedAt.delete(key);
+    this.seen.delete(key);
+    this.pending.delete(key);
     if (this.session && this.sessionPad?.key === key) {
       this.session.removed(now);
       this.sessionPad = null;
@@ -696,47 +744,248 @@ export class TestMode {
       this.draw();
       return;
     }
+    this.look();
     this.upgradeToHid();
+    this.autoFirmware(now);
     this.draw();
+    // Presses first, then answers: a pad seen twice (its Gamepad API and
+    // WebHID twins) shows one press on both, and its WebHID twin answers.
+    const pressed: TestPad[] = [];
     for (const pad of this.host.pads()) {
       const down = (pad.state?.buttons.length ?? 0) > 0;
       const was = this.pressed.get(pad.key) ?? true;
       this.pressed.set(pad.key, down);
+      if (!down && this.view.stage === "detected" && pad.key === this.padKey) this.armed = true;
+      if (down && !was) {
+        this.pressedAt.set(pad.key, now);
+        pressed.push(pad);
+      }
+    }
+    for (const pad of pressed) {
       if (this.view.stage === "detected" && pad.key === this.padKey) {
-        if (!down) this.armed = true;
-        else if (!was && this.armed) {
-          if (pad.state?.buttons.includes("south")) this.confirm();
-          else if (pad.state?.buttons.includes("east")) this.chooseAnother();
-        }
+        if (!this.armed) continue;
+        if (pad.state?.buttons.includes("south")) this.confirm();
+        else if (pad.state?.buttons.includes("east")) this.chooseAnother();
         continue;
       }
-      if (down && !was) this.answeredBy(pad);
+      this.answeredBy(pad);
     }
   }
 
   // Internals.
 
-  /** A pad connected or pressed while the page waits for one. */
+  /** A pad connected or pressed while the page waits for one. A Gamepad
+   * API pad answers through its WebHID twin when it has one open. */
   private answeredBy(pad: TestPad): void {
     const stage = this.view.stage;
-    if (stage === "waiting") this.checkPad(pad);
-    else if (stage === "list" && !this.padKey) this.detect(pad);
+    if (stage !== "waiting" && (stage !== "list" || this.padKey)) return;
+    const twin = pad.source === "gamepad" ? this.hidTwinOf(pad.key) : undefined;
+    const answer = (candidate: TestPad): boolean =>
+      stage === "waiting" ? this.checkPad(candidate) : this.detect(candidate);
+    if (!(twin && answer(twin))) answer(pad);
   }
 
-  /** Detects the pad connected through WebHID once it is open. */
+  /** WebHID pads the test mode has not looked at yet: granted before and
+   * reopened by the browser, or connected on another tab. */
+  private look(): void {
+    for (const pad of this.host.pads()) {
+      if (pad.source !== "webhid" || this.seen.has(pad.key)) continue;
+      this.seen.add(pad.key);
+      this.pending.set(pad.key, false);
+    }
+  }
+
+  /** Offers the WebHID pads that opened to the stage, before a session. */
   private upgradeToHid(): void {
-    if (!this.upgrade) return;
     const stage = this.view.stage;
-    const pad = this.host.pads().find((p) => p.key === this.upgrade);
-    if (!pad || (stage !== "list" && stage !== "detected")) {
-      this.upgrade = null;
+    if (stage === "loading" || stage === "running" || stage === "summary") {
+      // What connects during a session is not offered after it.
+      this.pending.clear();
       return;
     }
-    if (!pad.open || pad.key === this.padKey) return;
-    this.upgrade = null;
-    this.padKey = null;
-    this.detection = undefined;
-    this.detect(pad);
+    for (const [key, arrived] of [...this.pending]) {
+      const pad = this.host.pads().find((p) => p.key === key);
+      if (!pad) {
+        this.pending.delete(key);
+        continue;
+      }
+      if (!pad.open) continue;
+      this.pending.delete(key);
+      this.offer(pad, arrived);
+    }
+  }
+
+  /** An open WebHID pad, offered to the stage: the best identity wins. */
+  private offer(pad: TestPad, arrived: boolean): void {
+    const stage = this.view.stage;
+    const current = this.padKey;
+    if (!current) {
+      // Nothing detected yet: it is detected, granted before or connected
+      // now. A pad picked from the cards waits for one connected now.
+      if (stage === "list") this.detect(pad);
+      else if (stage === "waiting" && arrived) this.checkPad(pad);
+      return;
+    }
+    if (current === pad.key) return;
+    if (!(current.startsWith("gamepad:") && this.isTwin(pad, current))) {
+      // Another pad, connected now while one is detected: the person means it.
+      if (arrived && stage === "detected") this.detect(pad);
+      return;
+    }
+    // The twin of the pad in hand: the same pad, better told.
+    switch (stage) {
+      case "detected":
+        this.detect(pad);
+        return;
+      case "check":
+        this.checkPad(pad);
+        return;
+      case "plan":
+        this.replan(pad);
+        return;
+      default:
+        // In the list after "Choose another", or its cards: the twin is
+        // the pad from now on.
+        this.padKey = pad.key;
+        this.detection = this.identify(pad) ?? this.detection;
+        this.view.padName = pad.name;
+        this.filter();
+    }
+  }
+
+  /** The plans are shown for a Gamepad API pad whose WebHID twin opened. */
+  private replan(pad: TestPad): void {
+    const plan = this.plan;
+    if (!plan) return;
+    // Picked from the cards: checked again with the better identity.
+    if (plan.start === "list") {
+      this.checkPad(pad);
+      return;
+    }
+    // What detection proposed, accepted: detected again.
+    const proposed = this.best(this.detection);
+    if (proposed && sameChoice(plan.confirmed, proposed)) {
+      this.detect(pad);
+      return;
+    }
+    // Picked by the person after "Choose another": kept, and detection is
+    // the twin's.
+    this.padKey = pad.key;
+    this.view.padName = pad.name;
+    this.detection = this.identify(pad) ?? this.detection;
+    plan.detected = this.best(this.detection);
+  }
+
+  /** Whether a decoded WebHID pad is the Gamepad API pad `key` seen through
+   * WebHID: the same USB IDs, or, where the Gamepad API hides them (macOS),
+   * the same family and product name. With two such pads, the one pressed
+   * with it. */
+  private isTwin(hid: TestPad, key: string): boolean {
+    const info = this.host.hids()?.info(hid.id);
+    const gamepads = this.host.gamepads();
+    if (!info?.decoded || !gamepads) return false;
+    const matches = (id: number): boolean => {
+      const other = gamepads.info(id);
+      if (!other) return false;
+      const { vendor_id: vendor, product_id: product } = other.identity;
+      if (vendor != null && product != null) {
+        return vendor === info.identity.vendor_id && product === info.identity.product_id;
+      }
+      return (
+        other.family !== undefined &&
+        other.family === info.family &&
+        sameName(other.identity.product_name, info.identity.product_name)
+      );
+    };
+    const id = Number(key.slice("gamepad:".length));
+    if (!matches(id)) return false;
+    const all = [...gamepads.devices()].filter(matches);
+    if (all.length <= 1) return true;
+    const at = this.pressedAt.get(hid.key);
+    const other = this.pressedAt.get(key);
+    return at !== undefined && other !== undefined && Math.abs(at - other) < TWIN_PRESS_MS;
+  }
+
+  /** The open WebHID twin of a Gamepad API pad, if it has one. */
+  private hidTwinOf(key: string): TestPad | undefined {
+    return this.host.pads().find((pad) => pad.source === "webhid" && pad.open && this.isTwin(pad, key));
+  }
+
+  /** Reads the firmware by itself when that changes nothing for the pad:
+   * over USB, and over Bluetooth once it sends its full report (macOS's
+   * GameController switches a DualSense itself). A Bluetooth pad in its
+   * reduced report gets the offer: reading would switch it. */
+  private autoFirmware(now: number): void {
+    const firmware = this.view.firmware;
+    if (firmware?.state !== "pending" || this.view.stage !== "detected") return;
+    const form = this.host.pads().find((p) => p.key === this.padKey)?.form;
+    if (form === "usb" || form === "bluetooth_full") this.readFirmware();
+    else if (form === "bluetooth_reduced" || now - this.firmwareSince > FIRMWARE_WAIT_MS) firmware.state = "offer";
+  }
+
+  /** Reads the detected WebHID pad's firmware information, after `before`. */
+  private readFirmware(before?: Promise<unknown>): void {
+    const firmware = this.view.firmware;
+    const key = this.padKey;
+    const pad = this.host.pads().find((p) => p.key === key);
+    const hids = this.host.hids();
+    const info = pad?.source === "webhid" ? hids?.info(pad.id) : undefined;
+    const vendor = info?.identity.vendor_id;
+    const product = info?.identity.product_id;
+    if (!firmware || !pad || !hids || vendor == null || product == null) return;
+    const report = this.testing.firmwareReport(vendor, product);
+    if (report === undefined) return;
+    firmware.state = "reading";
+    // The answer counts while the same pad is detected.
+    const current = (): boolean => this.padKey === key && this.view.firmware === firmware;
+    const silent = (): void => {
+      if (!current()) return;
+      firmware.state = "silent";
+      firmware.text = "It does not answer with firmware information, as Sony's pads do: most likely a compatible pad.";
+      this.preferGeneric();
+    };
+    (before ?? Promise.resolve())
+      .catch(() => undefined)
+      .then(() => hids.receiveFeatureReport(pad.id, report) as Promise<DataView>)
+      .then((data) => {
+        if (!current()) return;
+        const bytes = new Uint8Array(data.buffer, data.byteOffset, data.byteLength);
+        const answer = this.testing.parseFirmware(vendor, product, bytes);
+        if (!answer) {
+          silent();
+          return;
+        }
+        firmware.state = "answered";
+        const hex = (value: number): string => `0x${value.toString(16).padStart(4, "0")}`;
+        const update = answer.update === undefined ? "" : `, update ${hex(answer.update)}`;
+        firmware.text = `Firmware built ${answer.build} (hardware ${hex(answer.hardware)}, firmware ${hex(answer.firmware)}${update}): it answers as Sony's pads do.`;
+        this.settle();
+      }, silent);
+  }
+
+  /** Goes on to the plans when detection leaves no doubt: one catalog model
+   * and mode match the pad's identity, the transport is known, and its
+   * firmware answered as Sony's pads do, for the models that have a
+   * firmware check. The plans then show the unit, and a way back. */
+  private settle(): void {
+    const candidates = this.detection?.candidates ?? [];
+    const best = candidates[0];
+    const model = best && this.model(best.model);
+    if (this.view.stage !== "detected" || this.held || this.view.unitError) return;
+    if (candidates.length !== 1 || !best || !model || model.generic || best.specificity === 0) return;
+    if (best.transport === undefined) return;
+    const pad = this.host.pads().find((p) => p.key === this.padKey);
+    const info = pad && (pad.source === "gamepad" ? this.host.gamepads()?.info(pad.id) : this.host.hids()?.info(pad.id));
+    const vendor = info?.identity.vendor_id;
+    const product = info?.identity.product_id;
+    const checked = vendor != null && product != null && this.testing.firmwareReport(vendor, product) !== undefined;
+    if (checked && this.view.firmware?.state !== "answered") return;
+    this.plan = {
+      start: "connecting",
+      confirmed: this.selection(best.model, best.mode, best.transport, this.view.unit),
+      detected: this.best(this.detection),
+    };
+    this.toPlan(true);
   }
 
   /** Draws the pad of the detected or running stage, marking what the
@@ -772,12 +1021,16 @@ export class TestMode {
     if (state) drawing.update(state, false);
   }
 
-  private detect(pad: TestPad): void {
+  /** Detects a pad: whether it could. */
+  private detect(pad: TestPad): boolean {
     const detection = this.identify(pad);
     const best = detection?.candidates[0];
-    if (!detection || !best) return;
+    if (!detection || !best) return false;
     this.padKey = pad.key;
     this.detection = detection;
+    this.plan = null;
+    this.held = false;
+    this.view.autoConfirmed = false;
     this.view.padName = pad.name;
     this.view.idsHidden = false;
     this.view.firmware = null;
@@ -789,7 +1042,8 @@ export class TestMode {
       const vendor = info?.identity.vendor_id;
       const product = info?.identity.product_id;
       if (vendor != null && product != null && this.testing.firmwareReport(vendor, product) !== undefined) {
-        this.view.firmware = { state: "offer", bluetooth: info?.transport === "bluetooth", text: "" };
+        this.view.firmware = { state: "pending", bluetooth: info?.transport === "bluetooth", text: "" };
+        this.firmwareSince = performance.now();
       }
     }
     this.view.candidates = detection.candidates.map((candidate, index) => ({
@@ -802,21 +1056,24 @@ export class TestMode {
     this.view.stage = "detected";
     // "Choose another" lists the candidates first.
     this.filter();
+    this.settle();
+    return true;
   }
 
-  private checkPad(pad: TestPad): void {
+  /** Checks a pad against the model and connection picked: whether it could. */
+  private checkPad(pad: TestPad): boolean {
     const model = this.view.model;
     const picked = this.picked;
-    if (!model || !picked) return;
+    if (!model || !picked) return false;
     const transport = picked.transport;
     let result: ChoiceResult | undefined;
     try {
       const device = this.testDevice(pad);
       result = device && this.testing.checkChoice(device, model.id, picked.mode, transport);
     } catch {
-      return;
+      return false;
     }
-    if (!result) return;
+    if (!result) return false;
     this.padKey = pad.key;
     this.view.padName = pad.name;
     this.detection = this.identify(pad);
@@ -831,10 +1088,11 @@ export class TestMode {
         ? `It looks like ${this.describe(seen.model, seen.mode, seen.transport)} instead.`
         : "It does not look like the controller picked.";
       this.view.stage = "check";
-      return;
+      return true;
     }
     this.view.check = result.result === "not_known" ? "The catalog does not know how this connection looks yet: this report will show it." : null;
     this.toPlan();
+    return true;
   }
 
   private identify(pad: TestPad): Detection | undefined {
@@ -888,9 +1146,11 @@ export class TestMode {
     };
   }
 
-  private toPlan(): void {
+  /** Shows the plans; `auto` when they follow detection with nothing to confirm. */
+  private toPlan(auto = false): void {
     const plan = this.plan;
     if (!plan) return;
+    this.view.autoConfirmed = auto;
     this.view.choice = {
       title: this.describe(plan.confirmed.model, plan.confirmed.mode, plan.confirmed.transport),
       transportKnown: true,
@@ -1038,6 +1298,8 @@ export class TestMode {
     this.view.idsHidden = false;
     this.view.firmware = null;
     this.view.promptNote = "";
+    this.view.autoConfirmed = false;
+    this.held = false;
     this.drawing = undefined;
     this.view.stage = "list";
     this.filter();

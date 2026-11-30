@@ -45,9 +45,9 @@ Status: **active**. Supersedes [ROADMAP/2026-11-01/](../2026-11-01/README.md).
     person (the best identity wins, granted WebHID pads reopen by
     themselves, the firmware is read when it changes nothing, no transport
     question or "Confirm" step when there is no doubt). A follow-up of H10
-    and H4 with no new task ID, planned in
-    `RECORD/2026-11-12.transparent-model-identification.WIP.md` for the
-    next session
+    and H4 with no new task ID, planned for the next session and done on
+    2026-11-30 (status note in place), in
+    `RECORD/2026-11-12.transparent-model-identification.completed.md`
     ([06-hardware-testing.md](06-hardware-testing.md#h10--automatic-detection)).
   - P5: the published build names the sync server (the repository
     variable `ANYGAMEPAD_SYNC_URL` is set; CI's build of 2026-11-11), so

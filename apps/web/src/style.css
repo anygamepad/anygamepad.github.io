@@ -1937,7 +1937,8 @@ a {
 }
 
 .test-connect-hid,
-.test-firmware {
+.test-firmware,
+.test-auto {
   margin: 1rem 0;
   padding: 0.75rem 1rem;
   border: 1px solid var(--border);
@@ -1946,7 +1947,8 @@ a {
 }
 
 .test-connect-hid p,
-.test-firmware p {
+.test-firmware p,
+.test-auto p {
   margin: 0.5rem 0;
 }
 

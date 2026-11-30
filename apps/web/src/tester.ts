@@ -19,6 +19,7 @@ import {
   type HidDeviceInfo,
   type MappingWizard,
   type OutputCommand,
+  type ReportForm,
   type WizardStatus,
   type ScrubResult,
   type Redaction,
@@ -374,6 +375,8 @@ export class Tester {
   private testLoading = false;
   /** Each pad's canonical state at the last frame, for the test mode. */
   private readonly states = new Map<string, GamepadState | undefined>();
+  /** Each decoded WebHID pad's report form at the last frame, for the test mode. */
+  private readonly forms = new Map<string, ReportForm | undefined>();
 
   private sync: Sync | undefined;
   /** When the activity view last refreshed. */
@@ -419,6 +422,7 @@ export class Tester {
     testDownloadSaved: (id: number): void => this.testMode?.downloadSaved(id),
     testDeleteSaved: (id: number): void => this.testMode?.deleteSaved(id),
     testCheckFirmware: (): void => this.testMode?.checkFirmware(),
+    testReview: (): void => this.testMode?.review(),
   };
 
   /** Starts reading gamepads into `view` (a component's reactive data). */
@@ -1065,6 +1069,7 @@ export class Tester {
           name: row.name,
           open: pad.source === "gamepad" || pad.open,
           state: this.states.get(row.key),
+          form: this.forms.get(row.key),
         },
       ];
     });
@@ -1072,6 +1077,7 @@ export class Tester {
 
   private remove(key: string): void {
     this.states.delete(key);
+    this.forms.delete(key);
     const pad = this.pads.get(key);
     if (pad?.source === "webhid") window.clearTimeout(pad.light.timer);
     pad?.run?.wizard.free();
@@ -1208,6 +1214,7 @@ export class Tester {
       }
       pad.rate.add(poll.received, now);
       this.states.set(pad.row.key, poll.input?.state);
+      this.forms.set(pad.row.key, poll.input?.form);
       this.log.hid(pad.row.key, poll);
       if (recording) {
         for (const report of poll.reports) {

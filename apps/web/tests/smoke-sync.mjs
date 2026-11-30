@@ -121,8 +121,8 @@ try {
 
   // The Quick plan on an Xbox 360 controller.
   await setPad(XBOX360);
-  await until("detection", stage, (s) => s === "detected");
-  await page.click(".test-detected >> text=Confirm");
+  // Detected with nothing to confirm: the plans follow.
+  await until("detection", stage, (s) => s === "plan");
   await page.click('[data-plan="quick"]');
   await until("the session", stage, (s) => s === "running");
   for (let guard = 0; guard < 200 && (await stage()) === "running"; guard += 1) {
