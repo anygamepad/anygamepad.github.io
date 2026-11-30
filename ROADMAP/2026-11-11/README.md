@@ -1,6 +1,6 @@
 # anygamepad roadmap — 2026-11-11
 
-Status: **active**. Supersedes [ROADMAP/2026-11-01/](../2026-11-01/README.md).
+Status: **superseded by [ROADMAP/2026-11-30/](../2026-11-30/README.md)**. Supersedes [ROADMAP/2026-11-01/](../2026-11-01/README.md).
 
 ## Changes from 2026-11-01
 
