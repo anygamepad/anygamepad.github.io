@@ -2,8 +2,9 @@
 //! layout of a gamepad node, and the motion and touchpad nodes that drivers
 //! such as `hid-playstation` split a controller into (C4).
 //!
-//! The Linux provider ([`super::linux`]) reads the nodes and feeds what it
-//! reads here, so this module is testable without devices and on any OS.
+//! The Linux provider (`native::linux`, on Linux) reads the nodes and feeds
+//! what it reads here, so this module is testable without devices and on any
+//! OS.
 //!
 //! Sources: the kernel's `input-event-codes.h`, `Documentation/input/`
 //! (`gamepad.rst`, `event-codes.rst`, `multi-touch-protocol.rst`) and

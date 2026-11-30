@@ -9,8 +9,9 @@
 //! - [`iokit`] and [`game_controller`]: what the macOS providers read,
 //!   sans-IO (testable on any OS).
 //! - `macos`: `IoHidProvider` and `GameControllerProvider`, on macOS.
-//!
-//! Windows (C5) comes later.
+//! - [`winhid`] and [`xinput`]: what the Windows providers read, sans-IO
+//!   (testable on any OS).
+//! - `windows`: `HidProvider` and `XInputProvider`, on Windows.
 
 pub mod evdev;
 pub mod game_controller;
@@ -22,3 +23,7 @@ pub mod iokit;
 pub mod linux;
 #[cfg(target_os = "macos")]
 pub mod macos;
+#[cfg(target_os = "windows")]
+pub mod windows;
+pub mod winhid;
+pub mod xinput;

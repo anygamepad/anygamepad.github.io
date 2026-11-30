@@ -21,8 +21,9 @@ default = ["web", "native"]
 # On other targets only its platform-independent parts build (user agent
 # parsing, standard mapping), which keeps them testable natively.
 # Native providers (ADR 0002): evdev and hidraw on Linux, IOKit HID and
-# GameController on macOS. The platform-independent parts (evdev decoding,
-# HID pads, GameController snapshots) build everywhere.
+# GameController on macOS, HID and XInput on Windows. The
+# platform-independent parts (evdev decoding, HID pads, GameController
+# snapshots, Windows HID capabilities, XInput readings) build everywhere.
 native = [
     "dep:anygamepad-hid",
     "dep:evdev",
@@ -31,6 +32,7 @@ native = [
     "dep:objc2-core-foundation",
     "dep:objc2-game-controller",
     "dep:objc2-io-kit",
+    "dep:windows-sys",
 ]
 web = ["dep:js-sys", "dep:wasm-bindgen", "dep:wasm-bindgen-futures", "dep:web-sys"]
 # The test runner of the apps' test modes (ADR 0008): `anygamepad::testing`,
@@ -91,6 +93,20 @@ objc2-io-kit = { version = "0.3.2", default-features = false, optional = true, f
     "hid",
 ] }
 
+[target.'cfg(target_os = "windows")'.dependencies]
+windows-sys = { version = "0.61.2", optional = true, features = [
+    "Win32_Devices_DeviceAndDriverInstallation",
+    "Win32_Devices_HumanInterfaceDevice",
+    "Win32_Devices_Properties",
+    "Win32_Foundation",
+    "Win32_Security",
+    "Win32_Storage_FileSystem",
+    "Win32_System_IO",
+    "Win32_System_LibraryLoader",
+    "Win32_System_Threading",
+    "Win32_UI_Input_XboxController",
+] }
+
 [target.'cfg(target_arch = "wasm32")'.dependencies]
 js-sys = { workspace = true, optional = true }
 wasm-bindgen = { workspace = true, optional = true }
@@ -112,6 +128,10 @@ required-features = ["native"]
 
 [[example]]
 name = "macos_pads"
+required-features = ["native"]
+
+[[example]]
+name = "windows_pads"
 required-features = ["native"]
 
 [[test]]

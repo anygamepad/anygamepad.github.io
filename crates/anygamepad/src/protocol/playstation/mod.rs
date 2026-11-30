@@ -193,6 +193,18 @@ const INPUT_CRC_SEED: u8 = 0xa1;
 /// Low nibble of a DualSense Bluetooth full report's first byte for audio.
 const AUDIO_PAYLOAD: u8 = 0x02;
 
+/// An input report (without its ID) as [`decode`] expects it, from a host
+/// that pads every input report to the longest one, as Windows does: over
+/// Bluetooth, report 1 is the reduced report however long it arrives, not
+/// the USB report its padded length would suggest.
+pub fn unpad(transport: Transport, report_id: u8, data: &[u8]) -> &[u8] {
+    if transport == Transport::Bluetooth && report_id == 0x01 {
+        &data[..data.len().min(REDUCED_LEN)]
+    } else {
+        data
+    }
+}
+
 /// Decodes the input report `report_id` of a `model` pad; `data` is the
 /// report without its ID.
 pub fn decode(model: Model, report_id: u8, data: &[u8]) -> Result<Input, DecodeError> {
@@ -528,6 +540,19 @@ mod tests {
             decode(Model::DualSense, 0x31, &audio),
             Err(DecodeError::NotState)
         );
+    }
+
+    #[test]
+    fn unpadding() {
+        let padded = [1u8; 63];
+        assert_eq!(
+            unpad(Transport::Bluetooth, 0x01, &padded).len(),
+            REDUCED_LEN
+        );
+        assert_eq!(unpad(Transport::Usb, 0x01, &padded).len(), 63);
+        assert_eq!(unpad(Transport::Unknown, 0x01, &padded).len(), 63);
+        assert_eq!(unpad(Transport::Bluetooth, 0x31, &padded).len(), 63);
+        assert_eq!(unpad(Transport::Bluetooth, 0x01, &padded[..4]).len(), 4);
     }
 
     #[test]
