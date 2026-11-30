@@ -22,14 +22,14 @@ gantt
     F3 done :milestone, f3, 2026-10-10, 0d
     D1 done :milestone, d1, 2026-10-14, 0d
     D4 done :milestone, d4, 2026-10-25, 0d
-    H6 done :milestone, h6, 2026-12-09, 0d
+    H6 done :milestone, crit, h6, 2026-12-09, 0d
     H9 done :milestone, h9, 2026-12-29, 0d
-    D3 done :milestone, d3, 2027-01-01, 0d
+    D3 done :milestone, crit, d3, 2027-01-01, 0d
     section Core library
     C1 Canonical gamepad model :done, c1, 2026-10-10, 3d
     C2 Device identity, fingerprint and provider trait :done, c2, 2026-10-10, 3d
-    C4 Linux input backend (evdev + hidraw) :active, c4, after c1 c2 h6, 3d
-    C5 Windows input backend (HID + XInput) :crit, c5, after c1 c2 t0, 30d
+    C4 Linux input backend (evdev + hidraw) :active, crit, c4, after c1 c2 h6, 3d
+    C5 Windows input backend (HID + XInput) :active, c5, after c1 c2 t0, 5d
     C6 macOS input backend (IOKit HID + GameController) :active, c6, after c1 c2 t0, 5d
     C11 Web backend (Gamepad API + WebHID) and JS bindings :done, c11, 2026-10-13, 1d
     C13 SDL3 provider (incl. SDL HIDAPI drivers) :c13, after c1 c2 t0, 15d
@@ -39,8 +39,8 @@ gantt
     C7 Native protocol drivers (PlayStation outputs and IMU, Switch Pro) :active, c7, after c4 c15, 7d
     C12 Multi-provider arbitration (dedup, priority) :c12, after c4 c13, 15d
     C9 Public API, docs and examples :c9, after c3 t0, 15d
-    C8 Mode and clone detection heuristics :c8, after c3 c4 d3 h9, 20d
-    C10 Library 0.1.0 release :c10, after c5 c6 c7 c8 c9 c11 c12 c14 d4, 5d
+    C8 Mode and clone detection heuristics :crit, c8, after c3 c4 d3 h9, 20d
+    C10 Library 0.1.0 release :crit, c10, after c5 c6 c7 c8 c9 c11 c12 c14 d4, 5d
 ```
 
 ## Tasks
@@ -49,19 +49,19 @@ gantt
 |----|------|-----:|------------|--------|-------|-----|------:|
 | C1 | Canonical gamepad model | 10 | F1, F3 | C4, C5, C6, C11, C13, C14, C3, C15, A4 | 2026-10-10 | 2026-10-13 | done |
 | C2 | Device identity, fingerprint and provider trait | 10 | F3 | C4, C5, C6, C11, C13, C14, C15, D1, P1 | 2026-10-10 | 2026-10-13 | done |
-| C4 | Linux input backend (evdev + hidraw) | 3 (of 20) | C1, C2, H6 | C7, C12, C8, D3, A5, A2 | 2026-12-09 | 2026-12-12 | 3 |
-| C5 | **Windows input backend (HID + XInput)** | 30 | C1, C2 | C10, A7, A6 | 2026-11-30 | 2026-12-30 | 0 |
-| C6 | macOS input backend (IOKit HID + GameController) | 5 (of 25) | C1, C2 | C10, A8, A6 | 2026-11-30 | 2026-12-05 | 15 |
+| C4 | **Linux input backend (evdev + hidraw)** | 3 (of 20) | C1, C2, H6 | C7, C12, C8, D3, A5, A2 | 2026-12-09 | 2026-12-12 | 0 |
+| C5 | Windows input backend (HID + XInput) | 5 (of 30) | C1, C2 | C10, A7, A6 | 2026-11-30 | 2026-12-05 | 22 |
+| C6 | macOS input backend (IOKit HID + GameController) | 5 (of 25) | C1, C2 | C10, A8, A6 | 2026-11-30 | 2026-12-05 | 12 |
 | C11 | Web backend (Gamepad API + WebHID) and JS bindings | 20 | C1, C2 | C10, W2, M1 | 2026-10-13 | 2026-10-14 | done |
-| C13 | SDL3 provider (incl. SDL HIDAPI drivers) | 15 | C1, C2 | C12 | 2026-11-30 | 2026-12-15 | 25 |
-| C14 | gilrs provider (pure-Rust fallback) | 10 | C1, C2 | C10 | 2026-11-30 | 2026-12-10 | 45 |
+| C13 | SDL3 provider (incl. SDL HIDAPI drivers) | 15 | C1, C2 | C12 | 2026-11-30 | 2026-12-15 | 22 |
+| C14 | gilrs provider (pure-Rust fallback) | 10 | C1, C2 | C10 | 2026-11-30 | 2026-12-10 | 42 |
 | C3 | Mapping engine | 20 | C1, D1 | C9, C8, D4, W5, H3, M1 | 2026-10-14 | 2026-10-14 | done |
-| C15 | PlayStation input decoder (sans-IO) | 2 (of 10) | C1, C2, H6 | C7, W3 | 2026-12-09 | 2026-12-11 | 37 |
-| C7 | Native protocol drivers (PlayStation outputs and IMU, Switch Pro) | 7 (of 20) | C4, C15 | C10 | 2026-12-12 | 2026-12-19 | 36 |
-| C12 | Multi-provider arbitration (dedup, priority) | 15 | C4, C13 | C10 | 2026-12-15 | 2026-12-30 | 25 |
-| C9 | Public API, docs and examples | 15 | C3 | C10 | 2026-11-30 | 2026-12-15 | 40 |
-| C8 | Mode and clone detection heuristics | 20 | C3, C4, D3, H9 | C10 | 2027-01-01 | 2027-01-21 | 3 |
-| C10 | Library 0.1.0 release | 5 | C5, C6, C7, C8, C9, C11, C12, C14, D4 | A10, M3 | 2027-01-21 | 2027-01-26 | 3 |
+| C15 | PlayStation input decoder (sans-IO) | 2 (of 10) | C1, C2, H6 | C7, W3 | 2026-12-09 | 2026-12-11 | 34 |
+| C7 | Native protocol drivers (PlayStation outputs and IMU, Switch Pro) | 7 (of 20) | C4, C15 | C10 | 2026-12-12 | 2026-12-19 | 33 |
+| C12 | Multi-provider arbitration (dedup, priority) | 15 | C4, C13 | C10 | 2026-12-15 | 2026-12-30 | 22 |
+| C9 | Public API, docs and examples | 15 | C3 | C10 | 2026-11-30 | 2026-12-15 | 37 |
+| C8 | **Mode and clone detection heuristics** | 20 | C3, C4, D3, H9 | C10 | 2027-01-01 | 2027-01-21 | 0 |
+| C10 | **Library 0.1.0 release** | 5 | C5, C6, C7, C8, C9, C11, C12, C14, D4 | A10, M3 | 2027-01-21 | 2027-01-26 | 0 |
 
 ### C1 — Canonical gamepad model
 
@@ -133,6 +133,23 @@ Status (2026-11-30): next, the first task on the critical path that is
 not the owner's. Built like C6: the parts that need no Windows tested on
 Linux, the rest built and started on CI's Windows runners, then the
 owner's check with real pads.
+
+Status (2026-11-30, same day): implemented
+(`RECORD/2026-11-30.c5-windows-native-provider.WIP.md`):
+`native::windows::HidProvider` (the HID interfaces through `cfgmgr32`,
+listed again every 500 ms; overlapped reads collected without waiting;
+feature reads through `IOCTL_HID_GET_FEATURE` and output reports for the
+PlayStation and Switch Pro drivers; any other game controller through
+Windows' own HID parser, `HidP_GetUsages` and `HidP_GetUsageValue`, since
+Windows gives no report descriptor; XInput pads' HID interfaces left to
+XInput) and `native::windows::XInputProvider` (four slots, the Guide
+button and the USB IDs through `XInputGetStateEx` and
+`XInputGetCapabilitiesEx` when present, rumble, battery). The parts that
+need no Windows (`native::winhid`, `native::xinput`) are tested on Linux;
+CI's Windows runners start both providers. Left (5 days): the owner's
+check on Windows with real pads (`examples/windows_pads.rs`) and the
+fixes it brings. GameInput and Windows.Gaming.Input (trigger rumble) stay
+for later; the desktop app is wired to them with A2.
 
 ### C6 — macOS native provider
 

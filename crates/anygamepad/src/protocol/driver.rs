@@ -218,6 +218,7 @@ impl HidDriver {
         };
         match &mut self.protocol {
             Protocol::PlayStation(ps) => {
+                let data = playstation::unpad(self.transport, report_id, data);
                 let input = match playstation::decode(ps.model, report_id, data) {
                     Ok(input) => input,
                     Err(DecodeError::NotState) => return Ok(false),
@@ -495,6 +496,26 @@ mod tests {
         };
         assert_eq!(output[..2], [0x05, 0x01]);
         assert_eq!(driver.transmit(0), None, "commands are sent once");
+    }
+
+    #[test]
+    fn padded_reduced_reports_stay_reduced_over_bluetooth() {
+        // Windows pads every input report to the longest one: a Bluetooth
+        // DualShock 4's reduced report arrives as long as a USB report.
+        let mut driver = HidDriver::new(0x054c, 0x09cc, Transport::Bluetooth).unwrap();
+        let mut report = vec![0u8; 547];
+        report[0] = 0x01;
+        report[1..10].copy_from_slice(&[128, 128, 128, 128, 0x08, 0x00, 0x01, 0, 0]);
+        assert_eq!(driver.receive(&report), Ok(true));
+        assert_eq!(driver.transport(), Transport::Bluetooth);
+        assert!(driver.state().pressed(Button::Home));
+        // Over USB, the same length is the full report.
+        let mut usb = HidDriver::new(0x054c, 0x09cc, Transport::Usb).unwrap();
+        report[1..10].fill(0);
+        report[5] = 0x08;
+        report[7] = 0x01;
+        assert_eq!(usb.receive(&report[..64]), Ok(true));
+        assert!(usb.state().pressed(Button::Home));
     }
 
     #[test]

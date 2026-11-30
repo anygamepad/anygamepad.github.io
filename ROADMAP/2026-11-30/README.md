@@ -29,6 +29,17 @@ Status: **active**. Supersedes [ROADMAP/2026-11-11/](../2026-11-11/README.md).
   output controls (C7, W3 polish, PR #21: the test mode is a tab again).
 - **Next** (not the owner's): C5, the first task on the critical path
   ([01-core-library.md](01-core-library.md#c5--windows-native-provider)).
+- **Status update (2026-11-30, in place, same day):** C5 is in progress
+  (blue), **5 days left of 30**: the HID and XInput providers are written
+  and build for Windows, the parts that need no Windows are tested on
+  Linux, and CI's Windows runners start both providers; left are the
+  owner's check on Windows with real pads and the fixes it brings
+  ([01-core-library.md](01-core-library.md#c5--windows-native-provider)).
+  The critical path moves to the test lab and the library (t0 -> H6 ->
+  C4 -> D3 -> C8 -> C10 -> A10 -> M4): **M4 on 2027-01-31** (2027-02-03
+  above), M3 unchanged on 2027-01-26. The desktop chain (A6 -> A9) and
+  the macOS chain (C6 -> A8) have 12 days of slack, the Windows virtual
+  pads (C5 -> A7) 22, H9 3. Dates recomputed with the same script.
 - The owner directions of 2026-10-14, 2026-10-31 and 2026-11-01 still
   apply: `germadev/motorust` as the library's first consumer (not
   re-planned, not urgent), local-first reports
@@ -81,9 +92,9 @@ Cross-cutting groundwork lives in [00-foundations.md](00-foundations.md).
    started on 2026-11-11 with PAD-01.
 2. **Library 0.1.0** (M3): the Windows and macOS backends (C5, C6), SDL3
    and gilrs (C13, C14), arbitration (C12), and the profiles and mode
-   detection built on test reports (D3, C8). C6 is written and waits
-   for the owner's Mac; C5 (Windows) is on the critical path and needs
-   nothing from H6: it is the next task that is not the owner's.
+   detection built on test reports (D3, C8). C6 and C5 are written and
+   wait for the owner's Mac and Windows PC; the library's release now
+   waits on the test lab (H6 -> C4 -> D3 -> C8), which sets M4.
 3. **Desktop app** (M4): its own tasks have slack; its release waits for
    the library (C10) and the Windows and macOS backends.
 4. The **web app** is live (M2) with its test mode at `/test/`; the
@@ -159,7 +170,8 @@ controls passed (ADR 0008).
   their estimates), but the dependency graph (what blocks what) stays
   valid. Use the graph, not the dates, to decide what to pick up next.
 - The critical path ends at milestone M4 (desktop 0.1.0). Projected end:
-  **2027-02-03** (2027-01-15 at the end of the 2026-11-11 version).
+  **2027-01-31** (2027-01-15 at the end of the 2026-11-11 version;
+  2027-02-03 before C5 was written, same day).
 - Dates come from a forward and backward pass over the task tables (a
   script that first reproduced every start, end and slack of the
   2026-11-11 version from its tables, then ran with the new baseline).
@@ -186,8 +198,8 @@ gantt
     section Core library and device database
     C1 Canonical gamepad model :done, c1, 2026-10-10, 3d
     C2 Device identity, fingerprint and provider trait :done, c2, 2026-10-10, 3d
-    C4 Linux input backend (evdev + hidraw) :active, c4, after c1 c2 h6, 3d
-    C5 Windows input backend (HID + XInput) :crit, c5, after c1 c2 t0, 30d
+    C4 Linux input backend (evdev + hidraw) :active, crit, c4, after c1 c2 h6, 3d
+    C5 Windows input backend (HID + XInput) :active, c5, after c1 c2 t0, 5d
     C6 macOS input backend (IOKit HID + GameController) :active, c6, after c1 c2 t0, 5d
     C11 Web backend (Gamepad API + WebHID) and JS bindings :done, c11, 2026-10-13, 1d
     C13 SDL3 provider (incl. SDL HIDAPI drivers) :c13, after c1 c2 t0, 15d
@@ -199,10 +211,10 @@ gantt
     C3 Mapping engine :done, c3, 2026-10-14, 1d
     C9 Public API, docs and examples :c9, after c3 t0, 15d
     D2 SDL GameControllerDB importer :done, d2, 2026-10-14, 1d
-    D3 Initial curated profiles (top devices) :d3, after d1 c4 f4 h6, 20d
-    C8 Mode and clone detection heuristics :c8, after c3 c4 d3 h9, 20d
+    D3 Initial curated profiles (top devices) :crit, d3, after d1 c4 f4 h6, 20d
+    C8 Mode and clone detection heuristics :crit, c8, after c3 c4 d3 h9, 20d
     D4 Profile embedding and runtime overrides :done, d4, 2026-10-25, 1d
-    C10 Library 0.1.0 release :c10, after c5 c6 c7 c8 c9 c11 c12 c14 d4, 5d
+    C10 Library 0.1.0 release :crit, c10, after c5 c6 c7 c8 c9 c11 c12 c14 d4, 5d
     section Collection pipeline
     P1 Device report schema (shared crate) :done, p1, 2026-10-14, 1d
     P2 Sync API and storage (Cloudflare Worker, D1) :active, p2, after p1 t0, 3d
@@ -225,7 +237,7 @@ gantt
     H3 Test runner and test plans (sans-IO) :done, h3, 2026-10-31, 1d
     H4 Test mode in the web app :done, h4, 2026-11-01, 1d
     H5 Test mode in the desktop app :done, h5, 2026-11-01, 1d
-    H6 First test campaign (closes the implemented tasks) :active, h6, after h4 h5 f4 t0, 9d
+    H6 First test campaign (closes the implemented tasks) :active, crit, h6, after h4 h5 f4 t0, 9d
     H7 Replay tests from test reports :h7, after h3 t0, 7d
     H8 Coverage matrix and compatibility page :h8, after h1 f4 t0, 7d
     H9 Collection campaign (every pad, mode, transport and OS) :h9, after h6, 20d
@@ -238,13 +250,13 @@ gantt
     A1 App shell (UI toolkit, tray, settings) :active, a1, after f3 m2 h6, 2d
     A4 Virtual pad abstraction and emulated profiles :done, a4, 2026-10-30, 1d
     A5 Linux virtual output (uinput + UHID) :active, a5, after a4 c4, 3d
-    A7 Windows virtual output via ViGEmBus (X360, DS4) :crit, a7, after a4 c5, 15d
+    A7 Windows virtual output via ViGEmBus (X360, DS4) :a7, after a4 c5, 15d
     A8 macOS virtual output (IOHIDUserDevice) :a8, after a4 c6, 25d
     A2 Device list and live view :active, a2, after a1 c4, 2d
     A3 Collection mode :active, a3, after a2 w4 p1 p3, 5d
-    A6 Physical device hiding (grab/HidHide/seize) :crit, a6, after a5 c5 c6, 15d
+    A6 Physical device hiding (grab/HidHide/seize) :a6, after a5 c5 c6, 15d
     A11 Always-on-top input widget (overlay) :active, a11, after a2, 3d
-    A9 Packaging and code signing :crit, a9, after a3 a6 a7 a8 a11, 15d
+    A9 Packaging and code signing :a9, after a3 a6 a7 a8 a11, 15d
     A10 Desktop app 0.1.0 release :crit, a10, after a9 c10, 5d
     M4 Desktop app 0.1.0 :milestone, crit, m4, after a10, 0d
     section Report sync
@@ -256,19 +268,21 @@ gantt
 
 The zero-slack chain from the baseline to the desktop release (M4):
 
-1. t0 -> C5 -> A6 -> A9 -> A10 -> M4
-2. t0 -> C5 -> A7 -> A9 -> A10 -> M4
+t0 -> H6 -> C4 -> D3 -> C8 -> C10 -> A10 -> M4
 
-The Windows backend (C5), the Windows virtual pads (A7) and the hiding of
-physical devices (A6, which waits for C5) set the desktop release, as in
-the 2026-11-11 version. The test lab and the library (H6 -> C4 -> D3 ->
-C8 -> C10) have 3 days of slack, the macOS chain (C6 -> A8) 15, H9 6.
-Everything else has slack (see the `Slack` column in each detailed file).
+The first test campaign (H6, the owner's), the Linux backend it closes
+(C4), the curated profiles and mode detection built on its reports (D3,
+C8) and the library's release (C10) set the desktop release since C5 was
+written (status update of 2026-11-30). The desktop app's own chain (A6 ->
+A9) and the macOS chain (C6 -> A8) have 12 days of slack, the Windows
+virtual pads (C5 -> A7) 22, H9 3. Everything else has slack (see the
+`Slack` column in each detailed file).
 
 ## Dependency graph (who blocks whom)
 
 An arrow `X --> Y` means **X blocks Y**. Red nodes are on the critical path,
-blue nodes are in progress, grey nodes are done.
+blue nodes are in progress, grey nodes are done. H6 and C4 are both on the
+critical path and in progress: they show red.
 
 ```mermaid
 flowchart LR
@@ -493,8 +507,8 @@ flowchart LR
     classDef crit fill:#fdd,stroke:#c00,stroke-width:2px
     classDef active fill:#def,stroke:#36c,stroke-width:2px
     classDef done fill:#eee,stroke:#999,color:#666
-    class c5,a7,a6,a9,a10,m4 crit
-    class c4,c6,c15,c7,p2,p5,w3,a1,a5,a2,a3,a11,h6 active
+    class h6,c4,d3,c8,c10,a10,m4 crit
+    class c5,c6,c15,c7,p2,p5,w3,a1,a5,a2,a3,a11 active
     class f1,f2,f3,f4,c1,c2,c11,c3,d1,d2,d4,p1,p3,w1,w2,w8,w4,w5,w6,w7,w9,a4,h1,h2,h3,h4,h5,h10,m1,m2 done
 ```
 
@@ -507,7 +521,7 @@ flowchart LR
 | M6 Test lab running (test modes in the web and desktop apps, first campaign done) | H6 | 2026-12-09 |
 | M5 Reports synchronized with the sync server | P5, P6 | 2026-12-29 |
 | M3 Library 0.1.0 | C10 | 2027-01-26 |
-| M4 Desktop app 0.1.0 | A10 | 2027-02-03 |
+| M4 Desktop app 0.1.0 | A10 | 2027-01-31 |
 
 ## Top risks
 

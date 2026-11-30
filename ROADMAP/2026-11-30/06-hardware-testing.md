@@ -217,7 +217,7 @@ gantt
     H3 Test runner and test plans (sans-IO) :done, h3, 2026-10-31, 1d
     H4 Test mode in the web app :done, h4, 2026-11-01, 1d
     H5 Test mode in the desktop app :done, h5, 2026-11-01, 1d
-    H6 First test campaign (closes the implemented tasks) :active, h6, after h4 h5 f4 t0, 9d
+    H6 First test campaign (closes the implemented tasks) :active, crit, h6, after h4 h5 f4 t0, 9d
     H7 Replay tests from test reports :h7, after h3 t0, 7d
     H8 Coverage matrix and compatibility page :h8, after h1 f4 t0, 7d
     H9 Collection campaign (every pad, mode, transport and OS) :h9, after h6, 20d
@@ -233,10 +233,10 @@ gantt
 | H3 | Test runner and test plans (sans-IO) | 15 | H1, H2, C3, W4 | H4, H5, H7 | 2026-10-31 | 2026-10-31 | done |
 | H4 | Test mode in the web app | 10 | H3, H10 | F4, W9, H6 | 2026-11-01 | 2026-11-01 | done |
 | H5 | Test mode in the desktop app | 10 | H3, H10 | F4, H6 | 2026-11-01 | 2026-11-01 | done |
-| H6 | First test campaign (closes the implemented tasks) | 9 (of 10) | H4, H5, F4 | C4, C15, D3, W3, A1, H9, M6 | 2026-11-30 | 2026-12-09 | 3 |
-| H7 | Replay tests from test reports | 7 | H3 | - | 2026-11-30 | 2026-12-07 | 58 |
-| H8 | Coverage matrix and compatibility page | 7 | H1, F4 | - | 2026-11-30 | 2026-12-07 | 58 |
-| H9 | Collection campaign (every pad, mode, transport and OS) | 20 | H6 | C8 | 2026-12-09 | 2026-12-29 | 6 |
+| H6 | **First test campaign (closes the implemented tasks)** | 9 (of 10) | H4, H5, F4 | C4, C15, D3, W3, A1, H9, M6 | 2026-11-30 | 2026-12-09 | 0 |
+| H7 | Replay tests from test reports | 7 | H3 | - | 2026-11-30 | 2026-12-07 | 55 |
+| H8 | Coverage matrix and compatibility page | 7 | H1, F4 | - | 2026-11-30 | 2026-12-07 | 55 |
+| H9 | Collection campaign (every pad, mode, transport and OS) | 20 | H6 | C8 | 2026-12-09 | 2026-12-29 | 3 |
 | H10 | Automatic detection of the pad, model, mode and transport | 5 | H2 | H4, H5 | 2026-10-31 | 2026-10-31 | done |
 
 ### H1 — Test report format
