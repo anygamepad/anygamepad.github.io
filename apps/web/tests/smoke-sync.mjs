@@ -121,8 +121,8 @@ try {
 
   // The Quick plan on an Xbox 360 controller.
   await setPad(XBOX360);
-  await until("detection", stage, (s) => s === "detected");
-  await page.click(".test-detected >> text=Confirm");
+  // Detected with nothing to confirm: the plans follow.
+  await until("detection", stage, (s) => s === "plan");
   await page.click('[data-plan="quick"]');
   await until("the session", stage, (s) => s === "running");
   for (let guard = 0; guard < 200 && (await stage()) === "running"; guard += 1) {
@@ -136,6 +136,10 @@ try {
     } else if (kind === "ask") {
       await page.click('[data-answer="yes"]');
       await until(`the end of ${key}`, prompt, (p) => p !== key);
+    } else if (kind === "wait" || kind === "release") {
+      // Between steps: the runner goes on by itself (skipping here raced
+      // with the end of the step, the session's last one included).
+      await sleep(30);
     } else if (kind) {
       await page.click("text=Skip this step");
       await until(`the end of ${key}`, prompt, (p) => p !== key);

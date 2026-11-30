@@ -17,12 +17,19 @@
 // - The pad drawn live in the detected and running stages, the control
 //   each step asks for marked; the history of the tests saved in this
 //   browser, with download and delete.
+// - The plans follow detection when nothing is in doubt (one catalog model
+//   and mode match): the unit shows with them, and "Not this one?" goes
+//   back to the detected stage and its "Confirm".
 // - WebHID (Chromium only): a DualSense whose Gamepad API name hides its
 //   USB IDs (as on macOS) is detected as the generic model, with an offer
 //   to connect it through WebHID; picked in the chooser, the Bluetooth
-//   DualSense, already in its full report, is detected again as itself;
-//   its firmware check answers as Sony's pads do; the Quick plan runs on
-//   its decoded reports, which the report keeps as evidence.
+//   DualSense, already in its full report, is detected again as itself,
+//   its firmware read by itself (it answers as Sony's pads do), and the
+//   plans follow; the Quick plan runs on its decoded reports, which the
+//   report keeps as evidence. After a reload, the pad granted before is
+//   detected again with no click. In the reduced Bluetooth report, the page
+//   asks before switching the pad (and reading its firmware); over USB,
+//   nothing is asked.
 //
 // BROWSER and CHROME_PATH as in smoke.mjs.
 
@@ -179,24 +186,33 @@ try {
   assert.equal(await page.locator(".test-list [data-model]").count(), 3);
   await page.fill(".test-search input", "");
 
-  // Connecting a pad without picking it: detection.
+  // Connecting a pad without picking it: detection. One catalog model and
+  // mode match its USB IDs, so the plans follow with nothing to confirm.
   await setPad(XBOX360);
-  await until("detection", stage, (s) => s === "detected");
-  assert.equal(await page.textContent("[data-detected]"), "Microsoft Xbox 360 Controller · XInput · USB cable");
-  // Drawn by the next frame once the stage shows.
-  await until("the detected pad's drawing", () => page.locator(".test-drawing svg.diagram").count(), (n) => n === 1);
-  assert.equal(await page.locator("[data-ids-hidden]").count(), 0, "its USB IDs show");
-  // Nothing saved yet: the history is empty.
-  assert.equal(await page.locator("[data-history-empty]").count(), 0, "no history while detected");
-  // A pad this browser does not know yet gets a new unit code (F4).
+  await until("detection", stage, (s) => s === "plan");
+  assert.equal(await page.textContent(".test-plan h2"), "Microsoft Xbox 360 Controller · XInput · USB cable");
+  assert.equal(await page.locator("[data-auto-confirmed]").count(), 1);
+  // A pad this browser does not know yet gets a new unit code (F4), shown
+  // with the plans.
   assert.equal(await page.inputValue("[data-unit]"), "X360-01");
   await page.fill("[data-unit]", "not a code!");
   await page.press("[data-unit]", "Tab");
   await until("the code's error", () => page.textContent(".test-unit .error").catch(() => ""), (t) => /letters, digits and hyphens/.test(t));
   await page.click("[data-new-unit]");
   assert.equal(await page.inputValue("[data-unit]"), "X360-01");
+  // "Not this one?": back to what was detected, with its "Confirm" step.
+  await page.click("[data-review]");
+  await until("the detected stage", stage, (s) => s === "detected");
+  assert.equal(await page.textContent("[data-detected]"), "Microsoft Xbox 360 Controller · XInput · USB cable");
+  // Drawn by the next frame once the stage shows.
+  await until("the detected pad's drawing", () => page.locator(".test-drawing svg.diagram").count(), (n) => n === 1);
+  assert.equal(await page.locator("[data-ids-hidden]").count(), 0, "its USB IDs show");
+  // Nothing saved yet: the history is empty.
+  assert.equal(await page.locator("[data-history-empty]").count(), 0, "no history while detected");
+  assert.equal(await page.inputValue("[data-unit]"), "X360-01", "the unit stays");
   await page.click(".test-detected >> text=Confirm");
   await until("the plans", stage, (s) => s === "plan");
+  assert.equal(await page.locator("[data-auto-confirmed]").count(), 0, "confirmed by the person");
   await page.click('[data-plan="full"]');
   await until("the session", stage, (s) => s === "running");
 
@@ -383,15 +399,32 @@ try {
   assert.equal(await page.isDisabled("[data-withdraw]"), true);
   await page.keyboard.press("Escape");
 
-  // WebHID (Chromium): a DualSense picked in the chooser runs the Quick plan
-  // on its decoded reports.
+  // WebHID (Chromium): identification without questions when nothing is
+  // in doubt. A DualSense picked in the chooser runs the Quick plan on its
+  // decoded reports.
   if (browserName === "chromium") {
+    const firmwareReply = () => {
+      const reply = new Uint8Array(64);
+      reply[0] = 0x20;
+      reply.set([..."Jun 12 2023"].map((c) => c.charCodeAt(0)), 1);
+      reply.set([..."10:44:25"].map((c) => c.charCodeAt(0)), 12);
+      reply[24] = 0x13;
+      reply[25] = 0x03;
+      return [...reply];
+    };
+    const FIRMWARE_TEXT =
+      /^Firmware built Jun 12 2023 10:44:25 \(hardware 0x0313, firmware 0x0000, update 0x0000\): it answers as Sony's pads do\.$/;
+    const features = () => page.evaluate(() => [...window.__hid.features]);
+    const planTitle = () => page.textContent(".test-plan h2").catch(() => "");
+    assert.equal(await page.locator("[data-granted-note]").count(), 1, "the list says granted pads come back");
     // On Bluetooth, the reduced report lacks the mute button (and the
     // touchpad, motion and battery): this one was switched to its full
-    // report before (in the tester, or by macOS).
-    await page.evaluate(() => {
+    // report before (in the tester, or by macOS). Sony's pads answer the
+    // firmware request.
+    await page.evaluate((reply) => {
       window.__hid.fullReport = true;
-    });
+      window.__hid.firmware = reply;
+    }, firmwareReply());
     // Its Gamepad API twin, as Chrome on macOS names it: no USB IDs, so the
     // generic model, in the mode of the family the name tells.
     await setPad({ ...XBOX360, id: "DualSense Wireless Controller (STANDARD GAMEPAD)", buttons: Array.from({ length: 18 }, () => 0) });
@@ -401,8 +434,19 @@ try {
       "Generic PlayStation-compatible controller · PS5 · connection to confirm",
     );
     await until("the offer to read the USB IDs", () => page.locator("[data-ids-hidden]").count(), (n) => n === 1);
+    assert.equal(await page.getAttribute(".test-detected [data-connect-hid]", "class"), "action primary-btn", "the one click is the prominent one");
+    // Picked in the chooser: the WebHID identity wins, the firmware is read
+    // by itself (in the full report, reading changes nothing), no transport
+    // to ask, and one model and mode match: straight to the plans.
     await page.click(".test-detected [data-connect-hid]");
-    await until("detection through WebHID", () => page.textContent("[data-detected]"), (t) => /^Sony/.test(t));
+    await until("the plans through WebHID", planTitle, (t) => t === "Sony DualSense Wireless Controller · PS5 · Bluetooth");
+    assert.equal(await page.locator("[data-auto-confirmed]").count(), 1);
+    assert.equal(await page.getAttribute(".test-plan [data-firmware]", "data-firmware"), "answered");
+    assert.match((await page.textContent(".test-plan [data-firmware]")).trim(), FIRMWARE_TEXT);
+    assert.ok((await features()).includes(0x20), "the firmware was read without a click");
+    assert.equal(await page.locator(".test-transport").count(), 0, "no transport question");
+    const hidUnit = await page.inputValue("[data-unit]");
+    assert.match(hidUnit, /^DS5-\d\d$/);
     const setButtons = (name, on) =>
       page.evaluate(
         ([bits, on]) => {
@@ -419,33 +463,6 @@ try {
         },
         [DUALSENSE_BITS[name], on],
       );
-    assert.equal(await page.textContent("[data-detected]"), "Sony DualSense Wireless Controller · PS5 · Bluetooth");
-    await until("no offer any more", () => page.locator("[data-ids-hidden]").count(), (n) => n === 0);
-    // The firmware check: this one answers as Sony's pads do.
-    await page.evaluate(() => {
-      const reply = new Uint8Array(64);
-      reply[0] = 0x20;
-      reply.set([..."Jun 12 2023"].map((c) => c.charCodeAt(0)), 1);
-      reply.set([..."10:44:25"].map((c) => c.charCodeAt(0)), 12);
-      reply[24] = 0x13;
-      reply[25] = 0x03;
-      window.__hid.firmware = [...reply];
-    });
-    await until(
-      "the firmware offer",
-      () => page.textContent("[data-firmware]").catch(() => ""),
-      (text) => /Over Bluetooth, asking switches the pad/.test(text),
-    );
-    await page.click("[data-check-firmware]");
-    const firmware = await until(
-      "the firmware",
-      () => page.getAttribute("[data-firmware]", "data-firmware"),
-      (state) => state === "answered" || state === "silent",
-    );
-    assert.equal(firmware, "answered");
-    assert.match((await page.textContent("[data-firmware]")).trim(), /^Firmware built Jun 12 2023 10:44:25 \(hardware 0x0313, firmware 0x0000, update 0x0000\): it answers as Sony's pads do\.$/);
-    assert.equal(await page.textContent("[data-detected]"), "Sony DualSense Wireless Controller · PS5 · Bluetooth");
-    await page.click(".test-detected >> text=Confirm");
     await page.click('[data-plan="quick"]');
     await until("the session", stage, (s) => s === "running");
     for (let guard = 0; guard < 200 && (await stage()) === "running"; guard += 1) {
@@ -466,8 +483,74 @@ try {
     const [hidDownload] = await Promise.all([page.waitForEvent("download"), page.click("[data-download]")]);
     const hidReport = JSON.parse(await readFile(await hidDownload.path(), "utf8"));
     assert.equal(hidReport.device.views[0].identity.backend, "webhid");
+    assert.equal(hidReport.configuration.confirmed.unit, hidUnit, "the unit shown with the plans");
+    assert.equal(hidReport.configuration.confirmed.model, "sony/dualsense");
     const south = hidReport.results.find((result) => result.step === "controls.south");
     assert.ok(south.evidence.reports.length > 0 && !south.evidence.frames, "HID evidence holds reports");
+
+    // A reload: the pad granted before reopens, and is detected (firmware
+    // included) without any click or chooser.
+    await page.reload({ waitUntil: "networkidle" });
+    await until("the plans after a reload", planTitle, (t) => t === "Sony DualSense Wireless Controller · PS5 · Bluetooth");
+    assert.deepEqual(await page.evaluate(() => window.__hid.requests), [], "no chooser");
+    assert.ok((await features()).includes(0x20), "the firmware was read again");
+    await page.click(".test-plan >> text=Back to the list");
+    await until("the list", stage, (s) => s === "list");
+    await page.evaluate(() => window.__hid.disconnect());
+
+    // On Bluetooth in the reduced report, reading would switch the pad:
+    // the page asks once, and switching reads the calibration and the
+    // firmware, after which nothing is in doubt.
+    await page.evaluate((reply) => {
+      window.__hid.fullReport = false;
+      window.__hid.firmware = reply;
+      window.__hid.features.length = 0;
+    }, firmwareReply());
+    await page.click(".test-intro [data-connect-hid]");
+    await until("detection through WebHID", () => page.textContent("[data-detected]").catch(() => ""), (t) => /^Sony/.test(t));
+    assert.equal(await page.textContent("[data-detected]"), "Sony DualSense Wireless Controller · PS5 · Bluetooth");
+    await until("the question", () => page.getAttribute("[data-firmware]", "data-firmware"), (state) => state === "offer");
+    assert.match(await page.textContent("[data-firmware]"), /Switch it to its full report\?/);
+    assert.equal(await page.textContent("[data-check-firmware]"), "Switch to the full report");
+    assert.deepEqual(await features(), [], "nothing read before the person agrees");
+    assert.equal(await page.locator(".test-transport").count(), 0, "no transport question");
+    assert.equal(await page.locator(".test-detected .test-actions button >> text=Confirm").count(), 1, "Confirm, while the firmware is not known");
+    await page.click("[data-check-firmware]");
+    await until("the plans once switched", stage, (s) => s === "plan");
+    assert.equal(await page.getAttribute(".test-plan [data-firmware]", "data-firmware"), "answered");
+    const read = await features();
+    assert.ok(read.includes(0x05) && read.includes(0x20), JSON.stringify(read));
+    await page.click(".test-plan >> text=Back to the list");
+    await until("the list", stage, (s) => s === "list");
+    await page.evaluate(() => window.__hid.disconnect());
+
+    // Over USB: the transport from the report sizes, the firmware read by
+    // itself, straight to the plans.
+    await page.evaluate(() => {
+      window.__hid.usb = true;
+    });
+    await page.click(".test-intro [data-connect-hid]");
+    await until("the plans over USB", planTitle, (t) => t === "Sony DualSense Wireless Controller · PS5 · USB cable");
+    assert.equal(await page.getAttribute(".test-plan [data-firmware]", "data-firmware"), "answered");
+    await page.click(".test-plan >> text=Back to the list");
+    await until("the list", stage, (s) => s === "list");
+    await page.evaluate(() => window.__hid.disconnect());
+
+    // The generic model confirmed for the twin that hides its IDs, then the
+    // pad connected through WebHID from the side: its twin (the same family
+    // and name), so the plans are for the exact model.
+    await page.evaluate(() => {
+      window.__hid.usb = false;
+      window.__hid.fullReport = true;
+    });
+    await setPad({ ...XBOX360, id: "DualSense Wireless Controller (STANDARD GAMEPAD)", buttons: Array.from({ length: 18 }, () => 0) });
+    await until("detection of the twin", stage, (s) => s === "detected");
+    await page.click(".test-transport >> text=Bluetooth");
+    await page.click(".test-detected .test-actions button >> text=Confirm");
+    await until("the plans for the generic model", planTitle, (t) => t === "Generic PlayStation-compatible controller · PS5 · Bluetooth");
+    await page.click(".webhid >> text=Connect a pad with WebHID");
+    await until("the plans for its twin", planTitle, (t) => t === "Sony DualSense Wireless Controller · PS5 · Bluetooth");
+    assert.equal(await page.locator("[data-auto-confirmed]").count(), 1);
   }
 
   assert.deepEqual(problems, []);

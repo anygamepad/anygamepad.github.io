@@ -47,18 +47,36 @@ PlayStation pad's controller information.
 
 ## The test mode
 
-- Detection: a pad connected without picking one is detected (H10). When
-  its API hides the USB IDs (on macOS, Chrome and Safari read PlayStation,
-  Xbox and Switch pads through GameController, which gives names only),
-  the page says the exact model and version cannot be told, and offers
-  WebHID; a pad connected through WebHID from the list or the detected
-  stage is detected again with its WebHID identity once it opens.
-- Firmware: a PlayStation pad read through WebHID can be asked for its
+- Detection: a pad connected without picking one is detected (H10), and
+  identification asks nothing it can tell by itself:
+  - The best identity wins. A pad seen through the Gamepad API and WebHID
+    is detected with its WebHID identity (USB IDs) in every stage before a
+    session; where the Gamepad API hides the IDs (on macOS, Chrome and
+    Safari read PlayStation, Xbox and Switch pads through GameController,
+    which gives names only), its WebHID twin is the pad of the same family
+    and product name, and with two such pads, the one pressed with it.
+    Until WebHID connects it, the page says the exact model and version
+    cannot be told, and offers WebHID.
+  - Pads granted to WebHID before reopen without the chooser and are
+    detected by themselves, after a reload or when the tab opens; the
+    browser asks once per pad.
+  - No transport question when WebHID tells it (from the report sizes);
+    the Gamepad API does not, and the page asks.
+  - No "Confirm" step when nothing is in doubt: when one catalog model and
+    mode match the pad's identity, the transport is known and, for the
+    models that have a firmware check, the firmware answered, the plans
+    follow, with the unit's code and "Not this one?" to go back.
+- Firmware: a PlayStation pad read through WebHID is asked for its
   firmware information (`0xA3` on the DualShock 4, `0x20` on the
   DualSense), which Sony's pads answer and many compatible pads do not, as
   `daidr/dualsense-tester` checks; a pad that does not answer gets the
-  generic PlayStation model first. Asked only on a click: over Bluetooth
-  it switches the pad to its full report until it is turned off.
+  generic PlayStation model first. It is read by itself when that changes
+  nothing for the pad: over USB, and over Bluetooth once the pad sends its
+  full report (macOS's GameController switches a DualSense itself). In
+  Bluetooth's reduced report, reading would switch the pad to its full
+  report until it is turned off, so the page asks once: "Switch it to its
+  full report?", which the touchpad, motion and battery steps need anyway;
+  switching also reads the motion calibration.
 - The pad is drawn live in the detected and running stages, the control
   each step asks for marked.
 - On macOS, the prompt for Home warns that the system may take the button

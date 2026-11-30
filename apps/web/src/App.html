@@ -275,7 +275,7 @@
       <h2>WebHID</h2>
       <p>
         Tests a pad on its raw reports. PlayStation pads are decoded, touchpad, motion and battery included; over
-        Bluetooth, switch one to its full report in the <a href="/" @click="(event) => setTab('tester', event)">Tester</a> tab first, or those steps do not apply.
+        Bluetooth, those steps need the pad's full report, which this page offers to switch it to.
       </p>
       <button type="button" class="action" @click="connectHid()">Connect a pad with WebHID</button>
       <p :if="hidMessage" class="note">{{ hidMessage }}</p>
@@ -300,6 +300,10 @@
           WebHID reads the pad's USB IDs, which tell the exact model and version (DualShock 4 V1 or V2, DualSense or DualSense Edge),
           and a PlayStation pad's firmware, which tells Sony's pads from compatible ones. On macOS, Chrome and Safari otherwise read
           PlayStation, Xbox and Switch pads through the system, which hides those IDs.
+        </p>
+        <p class="note" data-granted-note>
+          The browser asks once per pad: a pad connected through WebHID before is detected by itself, here or after a reload,
+          with no click.
         </p>
         <p :if="hidMessage" class="note">{{ hidMessage }}</p>
       </div>
@@ -372,17 +376,21 @@
       <div class="test-drawing" aria-live="off"></div>
       <div :if="test.idsHidden && webhid" class="test-connect-hid" data-ids-hidden>
         <p>This browser does not show the pad's USB IDs, so its exact model and version cannot be told. Connect it with WebHID to read them.</p>
-        <button type="button" class="action" data-connect-hid @click="connectHid()">Connect it with WebHID</button>
+        <button type="button" class="action primary-btn" data-connect-hid @click="connectHid()">Connect it with WebHID</button>
         <p :if="hidMessage" class="note">{{ hidMessage }}</p>
       </div>
       <p :elseif="test.idsHidden" class="note" data-ids-hidden>This browser does not show the pad's USB IDs, so its exact model and version cannot be told: pick it from the list if you know it.</p>
       <div :if="test.firmware" class="test-firmware" :data-firmware="test.firmware.state">
-        <p :if="test.firmware.state === 'offer'">
-          Sony's pads answer a request for their firmware; many compatible pads that borrow their IDs do not.
-          <span :if="test.firmware.bluetooth">Over Bluetooth, asking switches the pad to its full report until it is turned off; other apps may then not read it.</span>
+        <p :if="test.firmware.state === 'offer' && test.firmware.bluetooth">
+          Switch it to its full report? The touchpad, motion and battery steps need it, and so does reading its firmware, which
+          tells Sony's pads from compatible ones that borrow their IDs. It stays switched until the pad is turned off, and other
+          apps may not read it until then.
         </p>
-        <button :if="test.firmware.state === 'offer'" type="button" class="action" data-check-firmware @click="testCheckFirmware()">Check the firmware</button>
-        <p :elseif="test.firmware.state === 'reading'" class="note">Asking the pad…</p>
+        <p :elseif="test.firmware.state === 'offer'">
+          Sony's pads answer a request for their firmware; many compatible pads that borrow their IDs do not.
+        </p>
+        <button :if="test.firmware.state === 'offer'" type="button" class="action" data-check-firmware @click="testCheckFirmware()">{{ test.firmware.bluetooth ? 'Switch to the full report' : 'Check the firmware' }}</button>
+        <p :elseif="test.firmware.state === 'reading' || test.firmware.state === 'pending'" class="note">Asking the pad…</p>
         <p :else>{{ test.firmware.text }}</p>
       </div>
       <div :if="!test.choice?.transportKnown" class="test-transport">
@@ -410,7 +418,7 @@
         <p class="note">A code to tell your pads apart, to write on a label: the report keeps it, never a name. Leave it empty for none.</p>
       </div>
       <div class="test-actions">
-        <button type="button" class="action primary-btn" :disabled="!test.choice?.transportKnown" @click="testConfirm()">Confirm</button>
+        <button type="button" :class="test.idsHidden && webhid ? 'action' : 'action primary-btn'" :disabled="!test.choice?.transportKnown" @click="testConfirm()">Confirm</button>
         <button type="button" class="action" @click="testChooseAnother()">Choose another</button>
       </div>
       <p class="note">On the pad: south confirms, east chooses another.</p>
@@ -423,6 +431,31 @@
     <div :elseif="test.stage === 'plan'" class="test-plan">
       <h2>{{ test.choice?.title }}</h2>
       <p :if="test.check" class="note">{{ test.check }}</p>
+      <div :if="test.autoConfirmed" class="test-auto" data-auto-confirmed>
+        <p>Detected: this is the only controller and mode in the catalog that match it, so there is nothing to confirm.</p>
+        <p :if="test.firmware" class="note" :data-firmware="test.firmware.state">{{ test.firmware.text }}</p>
+        <div class="test-unit">
+          <label>
+            <span>Which one</span>
+            <input
+              type="text"
+              maxlength="16"
+              list="test-unit-codes"
+              placeholder="No code"
+              data-unit
+              :value="test.unit ?? ''"
+              @change="(event) => testSetUnit(event.target.value)"
+            />
+          </label>
+          <datalist id="test-unit-codes">
+            <option :each="code in test.unitOptions" :key="code" :value="code"></option>
+          </datalist>
+          <button :if="test.unitProposal && test.unit !== test.unitProposal" type="button" class="action" data-new-unit @click="testNewUnit()">New unit: {{ test.unitProposal }}</button>
+          <p :if="test.unitError" class="message error">{{ test.unitError }}</p>
+          <p class="note">A code to tell your pads apart, to write on a label: the report keeps it, never a name. Leave it empty for none.</p>
+        </div>
+        <button type="button" class="action" data-review @click="testReview()">Not this one?</button>
+      </div>
       <p>Pick a plan:</p>
       <ul class="cards">
         <li :each="plan in test.plans" :key="plan.id">
